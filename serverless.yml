@@ -1,0 +1,28 @@
+service: gitlab-lambda-demo
+frameworkVersion: '4'
+
+provider:
+  name: aws
+  runtime: python3.11
+  region: ${env:AWS_DEFAULT_REGION, "us-east-1"}
+  stage: ${opt:stage, "dev"}
+  environment:
+    STAGE: ${sls:stage}
+
+plugins:
+  - serverless-offline   # solo para desarrollo local; no afecta el deploy
+
+custom:
+  pythonRequirements:
+    dockerizePip: false   # instala dependencias nativas directamente en el runner
+    slim: false           # true elimina .dist-info y rompe paquetes que leen su propia metadata (ej. email-validator de FastAPI)
+    pythonBin: python3    # usa "python3" en lugar de "python3.11" (Debian/Alpine no registran el binario versionado)
+
+functions:
+  hello:
+    handler: handler.handler   # módulo handler.py → objeto Mangum llamado handler
+    description: "API FastAPI desplegada desde GitLab CI"
+    events:
+      - httpApi:           # API Gateway v2 (HTTP API) — más barato que REST API
+          path: /hello
+          method: GET
