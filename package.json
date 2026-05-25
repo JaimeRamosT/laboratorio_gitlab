@@ -1,0 +1,8 @@
+{
+  "name": "gitlab-lambda-demo",
+  "version": "1.0.0",
+  "devDependencies": {
+    "serverless": "^4.0.0",
+    "serverless-offline": "^14.7.0"
+  }
+}
