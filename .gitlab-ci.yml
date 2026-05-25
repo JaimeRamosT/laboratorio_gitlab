@@ -1,0 +1,89 @@
+stages:
+  - validate
+  - deploy
+
+# ── Variables globales ────────────────────────────────────────────
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+# ── Cache de pip ──────────────────────────────────────────────────
+.pip_cache: &pip_cache
+  cache:
+    key: "$CI_COMMIT_REF_SLUG-pip"
+    paths:
+      - .cache/pip
+    policy: pull-push
+
+# ── Cache de npm ──────────────────────────────────────────────────
+.npm_cache: &npm_cache
+  cache:
+    key: "$CI_COMMIT_REF_SLUG-npm"
+    paths:
+      - node_modules/
+    policy: pull-push
+
+# ══════════════════════════════════════════════════════════════════
+# STAGE: validate
+# ══════════════════════════════════════════════════════════════════
+
+lint:
+  stage: validate
+  image: python:3.11-slim
+  <<: *pip_cache
+  script:
+    - pip install flake8
+    - flake8 handler.py hello.py --max-line-length=100 --statistics
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+test:
+  stage: validate
+  image: python:3.11-slim
+  <<: *pip_cache
+  script:
+    - pip install -r requirements-dev.txt
+    - PYTHONPATH="$CI_PROJECT_DIR" pytest tests/ -v
+        --junitxml=report.xml
+        --cov=.
+        --cov-report=xml:coverage.xml
+        --cov-report=term-missing
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+    paths:
+      - coverage.xml
+      - report.xml
+    expire_in: 7 days
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# ══════════════════════════════════════════════════════════════════
+# STAGE: deploy
+# ══════════════════════════════════════════════════════════════════
+
+deploy_aws:
+  stage: deploy
+  image: node:20         # Debian/glibc — compatible con Amazon Linux (Lambda)
+  <<: *npm_cache
+  before_script:
+    # node:20 (Debian/glibc) es compatible con Lambda (Amazon Linux/glibc)
+    # Alpine (musl) genera binarios incompatibles con Lambda — no usar node:20-alpine
+    - apt-get update -qq && apt-get install -y -qq python3 python3-pip
+    - npm ci
+  script:
+    - npx serverless deploy --stage production --verbose
+  environment:
+    name: aws-lambda
+  needs:
+    - job: lint
+    - job: test
+  when: manual
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
